@@ -5,3 +5,4 @@
 docx_extracted/
 tmp_extract/
 *.html
+!template.html
