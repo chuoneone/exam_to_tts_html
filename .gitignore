@@ -6,3 +6,7 @@ docx_extracted/
 tmp_extract/
 *.html
 !template.html
+!template_layout.html
+*.pdf
+*.webp
+__pycache__/

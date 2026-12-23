@@ -4,6 +4,12 @@
 
 GitHub Repo：<https://github.com/chuoneone/exam_to_tts_html>
 
+## 兩種版型
+- **原卷排版**：畫面和紙本完全一樣，點哪句唸哪句（`layout_tts.py`，需要 Python 與 `pip install pymupdf pillow`）。
+- **一題一頁**：字大、一次一題（`template.html`）。
+
+開工時會先問要哪一種，並說明哪個較耗用量。
+
 ## 🌟 核心特色
 1. **單頁無滾動設計 (Compact Layout)**：
    * 頂部採用極簡導覽列，整合了「上一題」、「題號切換」、「下一題」與「唸題目」控制項。

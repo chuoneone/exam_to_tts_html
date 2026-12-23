@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>{{考卷名稱}}</title>
+<style>
+*{box-sizing:border-box}
+html{scroll-padding-top:4.5rem}
+body{margin:0;background:#6b7280;font-family:"Microsoft JhengHei","PingFang TC",sans-serif;color:#1e293b}
+#bar{position:sticky;top:0;left:0;z-index:10;background:#fff;border-bottom:1px solid #cbd5e1;padding:.45rem .75rem;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:center;width:100vw;max-width:100%}
+#bar b{color:#0f766e;font-size:1.05rem;margin-right:auto}
+button,select{font:inherit;font-size:1rem;min-height:2.5rem;border:1px solid #cbd5e1;border-radius:.4rem;background:#fff;color:inherit;padding:0 .7rem;cursor:pointer}
+button:hover{background:#f1f5f9}button:disabled{opacity:.4;cursor:default}
+#replay-btn{background:#0f766e;color:#fff;border-color:#0f766e;min-width:6.5rem}#replay-btn.on{background:#b91c1c;border-color:#b91c1c}
+button:focus-visible,select:focus-visible,input:focus-visible,.s:focus-visible,.n:focus-visible{outline:3px solid #1a73e8;outline-offset:1px}
+.set{display:none;width:100%;gap:.6rem 1.2rem;align-items:center;justify-content:center;flex-wrap:wrap;padding-top:.2rem}.set.open{display:flex}
+#voice-select{max-width:15rem}
+#scroll{overflow-x:auto;padding:1rem 0}
+.page{position:relative;margin:0 auto 1rem;background:#fff;box-shadow:0 2px 8px #0006;aspect-ratio:{{RATIO}}}
+.page img{display:block;width:100%;height:100%}
+.s,.n{position:absolute;cursor:pointer;border-radius:3px;mix-blend-mode:multiply}
+.s:hover,.s.hov{background:#fef9c3}.n:hover{background:#99f6e4}
+.s.speaking{background:#fde047}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:600px){#bar{gap:.25rem;padding:.35rem .25rem}#bar b{display:none}button,select{font-size:.9rem;padding:0 .45rem}#question-select{width:5.6rem}#replay-btn{min-width:4.2rem}}
+</style>
+</head>
+<body>
+<div id="bar">
+<b>{{考卷名稱}}</b>
+<button id="prev-btn" aria-label="上一題">◀</button>
+<select id="question-select" aria-label="選擇題號"></select>
+<button id="next-btn" aria-label="下一題">▶</button>
+<button id="replay-btn">唸題目</button>
+<button id="zoom-out" aria-label="縮小">－</button><button id="zoom-in" aria-label="放大">＋</button>
+<button id="set-btn" aria-expanded="false">設定</button>
+<div class="set" id="set"><label>聲音 <select id="voice-select"></select></label>
+<label>語速 <input id="speed-control" type="range" min="0.5" max="1.5" step="0.1" value="0.9"> <span id="speed-value">0.9x</span></label></div>
+</div>
+<div class="sr" id="sr" role="status" aria-live="polite"></div>
+<div id="scroll"><div id="pages"></div></div>
+<script>
+// 每句：q 題號、k 種類（p 引文 q 題幹 o0~o3 選項）、s 唸法、r 位置 [頁,左,上,右,下]（百分比）
+const SEGS = {{SEGS}};
+const NUMS = {{NUMS}};
+const IMGS = {{IMGS}};
+const GROUPS = {{GROUPS}};
+const $ = id => document.getElementById(id), synth = window.speechSynthesis;
+const pagesEl = $('pages'), sel = $('question-select'), voiceSel = $('voice-select'), speed = $('speed-control'), playBtn = $('replay-btn');
+const QS = [...new Set(SEGS.map(s => s.q))];
+let cur = 0, voices = [], retry = 0, queue = [], pos = 0, token = 0, isSeq = false, utter = null;
+const small = innerWidth < 700;
+let zoom = small ? 1.8 : 1;
+
+for (let i = 1; i <= IMGS.length; i++) {
+    const d = document.createElement('div'); d.className = 'page'; d.dataset.p = i;
+    d.innerHTML = `<img src="${IMGS[i - 1]}" alt="原卷第 ${i} 頁" ${i > 2 ? 'loading="lazy"' : ''} draggable="false">`;
+    pagesEl.appendChild(d);
+}
+function box(cls, r) {
+    const e = document.createElement('div'); e.className = cls;
+    e.style.cssText = `left:${r[1]}%;top:${r[2]}%;width:${r[3] - r[1]}%;height:${r[4] - r[2]}%`;
+    pagesEl.children[r[0] - 1].appendChild(e); return e;
+}
+function onPress(e, f) { e.addEventListener('click', f); e.addEventListener('keydown', k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); f(); } }); }
+SEGS.forEach(s => {
+    s.el = s.r.map((r, i) => {
+        const e = box('s', r); e.onmouseenter = () => s.el.forEach(x => x.classList.add('hov')); e.onmouseleave = () => s.el.forEach(x => x.classList.remove('hov'));
+        if (!i) { e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', s.s); }
+        onPress(e, () => { setCur(QS.indexOf(s.q)); play([s], false); }); return e;
+    });
+});
+// 點題號：唸整題
+NUMS.forEach(n => { const e = box('n', n.slice(1)); e.title = '唸整題'; e.setAttribute('role', 'button'); e.setAttribute('aria-label', '唸第 ' + n[0] + ' 題整題'); onPress(e, () => { setCur(QS.indexOf(String(n[0]))); playQ(); }); });
+
+function size() { pagesEl.querySelectorAll('.page').forEach(p => p.style.width = Math.round(Math.min(document.documentElement.clientWidth - (small ? 0 : 24), 1000) * zoom) + 'px'); $('zoom-out').disabled = zoom <= .6; $('zoom-in').disabled = zoom >= 3; }
+function setZoom(z) { const y = scrollY / document.documentElement.scrollHeight; zoom = Math.min(3, Math.max(.6, Math.round(z * 10) / 10)); size(); scrollTo(0, y * document.documentElement.scrollHeight); }
+$('zoom-in').onclick = () => setZoom(zoom + .2); $('zoom-out').onclick = () => setZoom(zoom - .2);
+addEventListener('resize', size); size();
+
+function mark(s) { document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); if (s) s.el.forEach(e => e.classList.add('speaking')); }
+function button(on) { playBtn.textContent = on ? '停止' : '唸題目'; playBtn.classList.toggle('on', on); }
+function stop() { token++; queue = []; pos = 0; isSeq = false; if (synth) synth.cancel(); mark(); button(false); }
+function play(list, seq) { stop(); queue = list; isSeq = seq; button(true); say(token); }
+function playQ() { play(SEGS.filter(s => s.q === QS[cur]), true); }
+function show(el) {
+    const r = el.getBoundingClientRect(), top = $('bar').offsetHeight + 8;
+    if (r.top < top || r.bottom > innerHeight - 40) scrollBy({ top: r.top - top - innerHeight * .2, behavior: 'smooth' });
+    const sc = $('scroll'); if (r.left < 0 || r.right > innerWidth) sc.scrollBy({ left: r.left - 12, behavior: 'smooth' });
+}
+function say(t) {
+    if (t !== token) return;
+    if (pos >= queue.length || !synth) { stop(); return; }
+    const s = queue[pos]; mark(s); if (isSeq) show(s.el[0]);
+    const u = new SpeechSynthesisUtterance(s.s); u.lang = 'zh-TW'; u.rate = +speed.value;
+    const v = voices[voiceSel.value]; if (v) { u.voice = v; u.lang = v.lang; }
+    u.onend = u.onerror = () => { if (t === token) { pos++; say(t); } }; utter = u; synth.speak(u);
+}
+function restart() { if (queue.length) { token++; synth.cancel(); say(token); } }
+function setCur(i) { cur = i; sel.value = i; $('prev-btn').disabled = !i; $('next-btn').disabled = i === QS.length - 1; }
+function go(i) {
+    if (i < 0 || i >= QS.length) return; stop(); setCur(i);
+    const first = SEGS.filter(s => s.q === QS[i]).flatMap(s => s.r.map((r, k) => ({ y: r[0] * 100 + r[2], e: s.el[k] }))).sort((a, b) => a.y - b.y)[0].e;
+    scrollTo(0, scrollY + first.getBoundingClientRect().top - $('bar').offsetHeight - 14); $('scroll').scrollLeft = small ? innerWidth * zoom * .1 : 0;
+    $('sr').textContent = sel.selectedOptions[0].text;
+}
+const GROUP = q => q === '說明' ? '說明' : (GROUPS.filter(g => g[1] <= +q).pop() || ['題目'])[0]; let g = '', og;
+QS.forEach((q, i) => { if (GROUP(q) !== g) { g = GROUP(q); og = document.createElement('optgroup'); og.label = g; sel.appendChild(og); } og.appendChild(new Option(q === '說明' ? '封面說明' : '第 ' + q + ' 題', i)); });
+sel.onchange = () => go(+sel.value); $('prev-btn').onclick = () => go(cur - 1); $('next-btn').onclick = () => go(cur + 1);
+playBtn.onclick = () => queue.length ? stop() : playQ();
+$('set-btn').onclick = () => $('set-btn').setAttribute('aria-expanded', $('set').classList.toggle('open'));
+speed.oninput = () => $('speed-value').textContent = (+speed.value).toFixed(1) + 'x'; speed.onchange = restart; voiceSel.onchange = restart;
+addEventListener('keydown', e => { if (e.altKey || e.ctrlKey || e.metaKey || /^(select|input)$/i.test(e.target.tagName || '')) return; if (e.key === 'ArrowLeft') go(cur - 1); if (e.key === 'ArrowRight') go(cur + 1); });
+addEventListener('pagehide', stop);
+function loadVoices() {
+    const keep = voices[voiceSel.value]; voices = synth.getVoices().filter(v => v.lang.toLowerCase().startsWith('zh')); voiceSel.innerHTML = '';
+    if (!voices.length) { voiceSel.add(new Option('找不到中文語音', '')); if (retry++ < 10) setTimeout(loadVoices, 300); return; }
+    voices.forEach((v, i) => voiceSel.add(new Option(v.name, i)));
+    for (const f of [v => keep && v.name === keep.name, v => v.name.includes('Yating'), v => v.name.includes('Mei-Jia'), v => v.name === 'Google 國語（臺灣）', v => v.lang.replace('_', '-') === 'zh-TW', () => true]) { const i = voices.findIndex(f); if (i >= 0) { voiceSel.selectedIndex = i; break; } }
+}
+if (synth) { synth.onvoiceschanged = loadVoices; loadVoices(); } else alert('此瀏覽器不支援語音朗讀，請改用 Chrome、Edge 或 Safari。');
+const h0 = QS.indexOf((location.hash.match(/^#q(\d+)$/) || [])[1]);
+if (h0 > 0) go(h0); else setCur(0);
+</script>
+</body>
+</html>
