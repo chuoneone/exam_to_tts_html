@@ -89,4 +89,11 @@ git -C "$env:USERPROFILE\.codex\skills\exam_to_tts_html" pull
 ---
 
 ## 📄 授權與宣告
+
+僅供教學使用。老師可以免費用來備課、上課，也可以依教學需要調整。
+
+其他情形（例如參加比賽、公開改作、商業使用），請先來信取得同意：spedmix2025@gmail.com
+
+詳見 [LICENSE](LICENSE) 與[使用條款](https://spedmix.com/terms)。
+
 © 2026 spedmix
